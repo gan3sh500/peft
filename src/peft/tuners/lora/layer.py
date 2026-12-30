@@ -45,6 +45,7 @@ from peft.utils.loftq_utils import _pissa_decomposition, loftq_init
 from peft.utils.other import transpose
 from peft.utils.warning import PeftWarning
 
+from ._fused_lora_add import fused_lora_add, use_fused_lora_add
 from .config import LoraConfig
 
 
@@ -1276,7 +1277,10 @@ class Linear(nn.Module, LoraLayer):
                 scaling = self.scaling[active_adapter]
                 x = self._cast_input_dtype(x, lora_A.weight.dtype)
                 if active_adapter not in self.lora_variant:  # vanilla LoRA
-                    result = result + lora_B(lora_A(dropout(x))) * scaling
+                    if use_fused_lora_add() and lora_B.bias is None and result.is_cuda:
+                        result = fused_lora_add(result, lora_A(dropout(x)), lora_B.weight, scaling)
+                    else:
+                        result = result + lora_B(lora_A(dropout(x))) * scaling
                 else:
                     result = self.lora_variant[active_adapter].forward(
                         self,
@@ -2029,7 +2033,10 @@ class _ConvNd(nn.Module, LoraLayer):
                 x = self._cast_input_dtype(x, lora_A.weight.dtype)
 
                 if active_adapter not in self.lora_variant:  # vanilla LoRA
-                    result = result + lora_B(lora_A(dropout(x))) * scaling
+                    if use_fused_lora_add() and lora_B.bias is None and result.is_cuda:
+                        result = fused_lora_add(result, lora_A(dropout(x)), lora_B.weight, scaling)
+                    else:
+                        result = result + lora_B(lora_A(dropout(x))) * scaling
                 else:
                     result = self.lora_variant[active_adapter].forward(
                         self,
